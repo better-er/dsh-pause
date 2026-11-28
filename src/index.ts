@@ -9,7 +9,7 @@
  * 暂停点还没挂上时按回车发出的插话一律立即交给 agent.steer()，由 dsh 在最近一步认领；空闲时 steer 自己开新 turn。
  * 插件不缓存插话，也不做补发；只有该步被 reject 时把已并入的消息重新 steer 一次，失败写日志。
  * 模型空闲时可以强制继续：followup 一条空的运行时上下文唤醒消息，loop 会把它换成自己的运行时上下文快照，会话里不会出现用户消息，模型请求仍照常发出。
- * 已经插过话时不再拦这一步：本步已领取批次带用户消息、插话还在 inbox、或下一轮队列已有消息，都直接放行。
+ * 已经插过话时不再拦这一步：本步已领取批次带真人插话或强制继续的唤醒消息、插话还在 inbox、或下一轮队列已有消息，都直接放行；PTC 注入的图片等自动上下文不算插话。
  * driver 组装好的上下文原样放行，不插入、不删除、不改写任何模型可见的痕迹，模型无感知暂停。
  *
  * @module dsh-pause
@@ -19,7 +19,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ContentBlock, UserMessage } from '@deepseek-ai/dsh-llm'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { createContinueMessage, DEFAULT_ENABLED, PauseRegistry, textToMessage } from './controller.ts'
+import { createContinueMessage, DEFAULT_ENABLED, isHumanContinuation, PauseRegistry, textToMessage } from './controller.ts'
 import { mountRpcChannel, type RpcChannelHandler, type RpcChannelResult } from './rpc-channel.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -289,8 +289,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     // 插话还在 inbox 里等认领：先让流程走到带插话的那一步，暂停暂不生效。
     if (pruneSteer(sessionId, payload.messages) !== undefined) return next()
 
-    // 本步已领取到用户消息，说明是插话触发的这一步，不管来源都放行。
-    if (payload.messages.length > 0) return next()
+    // 本步已领取到真人插话或强制继续的唤醒消息，说明刚有人出手，这一步放行；PTC 注入的图片等自动上下文不是插话，仍要停。
+    if (isHumanContinuation(payload.messages)) return next()
 
     // 队列里还有等下一轮的用户消息：已经插过话，这一轮先不再停。
     const inbox = agentFor(sessionId)?.inbox
@@ -328,5 +328,5 @@ export function apply(ctx: Context, config: Config = {}): void {
 }
 
 export { PauseRegistry } from './controller.ts'
-export { shouldPause, textToMessage, createContinueMessage, initialSessionState, DEFAULT_ENABLED } from './controller.ts'
+export { shouldPause, textToMessage, createContinueMessage, initialSessionState, isHumanContinuation, DEFAULT_ENABLED } from './controller.ts'
 export type { PauseSessionState, PausePoint } from './controller.ts'

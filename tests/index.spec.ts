@@ -324,6 +324,26 @@ describe('apply host wiring', () => {
     expect(decision).toEqual({ kind: 'enter', messages: [] })
   })
 
+  it('PTC 注入图片的续跑仍挂暂停点，不会被当成插话放过', async () => {
+    const h = harness(true)
+    const injected = {
+      id: 'ptc-image',
+      role: 'user',
+      content: [{ type: 'image', attachment: { attachmentId: 'sha256:test' } }],
+      source: { kind: 'ptc-mode' },
+    }
+    const base = { kind: 'enter' as const, messages: [injected as never] }
+    const p = h.preStep(
+      { agent: { id: 's24' }, turn: 1, step: 2, signal: new AbortController().signal, messages: [injected as never] },
+      async () => base,
+    )
+    await Promise.resolve()
+    expect((await rpc('status', { sessionId: 's24' })).value.paused).toBe(true)
+    await rpc('release', { sessionId: 's24', text: '' })
+    const decision = await p
+    expect(decision).toEqual(base)
+  })
+
   it('下一轮队列里已有消息时这一轮也不再暂停', async () => {
     const h = harness(true)
     h.enqueueTurn('s23', { id: 'm1', role: 'user', content: [] })
