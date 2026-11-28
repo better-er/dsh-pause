@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createContinueMessage,
   DEFAULT_ENABLED,
+  isHumanContinuation,
   PauseRegistry,
   initialSessionState,
   shouldPause,
@@ -41,6 +42,32 @@ describe('createContinueMessage', () => {
     expect(msg.content).toEqual([])
     expect(msg.source).toMatchObject({ kind: 'runtime-context' })
     expect(msg.role).toBe('user')
+  })
+})
+
+describe('isHumanContinuation', () => {
+  it('空批次不算人出手', () => {
+    expect(isHumanContinuation([])).toBe(false)
+  })
+  it('真人插话算人出手', () => {
+    expect(isHumanContinuation([{ id: 'm1', role: 'user', content: [], source: { kind: 'user' } } as never])).toBe(true)
+  })
+  it('强制继续的唤醒消息算人出手', () => {
+    expect(isHumanContinuation([createContinueMessage()])).toBe(true)
+  })
+  it('PTC 注入的图片消息不算人出手', () => {
+    const injected = {
+      id: 'm2',
+      role: 'user',
+      content: [{ type: 'image', attachment: { attachmentId: 'sha256:test' } }],
+      source: { kind: 'ptc-mode' },
+    }
+    expect(isHumanContinuation([injected as never])).toBe(false)
+  })
+  it('批次里混有真人插话即算人出手', () => {
+    const injected = { id: 'm3', role: 'user', content: [], source: { kind: 'ptc-mode' } }
+    const human = { id: 'm4', role: 'user', content: [], source: { kind: 'user' } }
+    expect(isHumanContinuation([injected as never, human as never])).toBe(true)
   })
 })
 

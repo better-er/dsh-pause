@@ -4,6 +4,7 @@
  * 核心语义：在 agent 每轮 step 进入前的 agent/pre-step 事件里判断这次请求是否为工具交互后的续跑。
  * 若是续跑且开关开启，则挂起一个暂停点，等人类经 release 原语放行后才把这一次请求发出去。
  * 放行时可带补充文字，作为一条 user 消息并入本 step 的 messages，让模型在紧接着的请求里看到它。
+ * 本步已领取批次里只有真人插话与强制继续的唤醒消息会让暂停点让路；PTC 注入的图片等自动上下文不在此列，照样暂停。
  *
  * 暂停点只卡在请求真正发出之前，因此不打断任何在途 API 调用。
  * 暂停点还没挂上时按回车发出的插话一律立即交给 agent.steer()，由 dsh 在最近一步认领；空闲时 steer 自己开新 turn。
@@ -81,6 +82,17 @@ export function textToMessage(text: string): UserMessage | undefined {
  */
 export function createContinueMessage(): UserMessage {
   return createUserMessage({ content: [], source: { kind: 'runtime-context' } })
+}
+
+/**
+ * 判断本步已领取的消息是否出自人类这一侧。
+ *
+ * 只有真人插话与「强制继续」的唤醒消息算数；PTC 模式会把 read_image 等工具产出的图片作为 source 为 ptc-mode 的 user 消息塞进下一步，这类自动上下文不是人出手，不能用来让暂停点让路。
+ * @param messages 本步已领取的消息批次。
+ * @returns 批次里是否有真人输入或强制继续的唤醒消息。
+ */
+export function isHumanContinuation(messages: readonly UserMessage[]): boolean {
+  return messages.some((message) => message.source.kind === 'user' || message.source.kind === 'runtime-context')
 }
 
 /** 会话状态在安装器里的默认初始值。 */
