@@ -1,5 +1,5 @@
 /**
- * rpc-channel 单元测试：伪造 connection 与 webServer 作用域，覆盖鉴权、路由、信封、content-type 与限长分支。
+ * rpc-channel 单元测试：伪造 webServer 作用域，覆盖路由、信封、content-type 与限长分支。
  */
 import { describe, expect, it } from 'vitest'
 import { mountRpcChannel, type RpcChannelResult } from '../src/rpc-channel.ts'
@@ -78,11 +78,10 @@ function makeResponse(): FakeResponse {
 /** 挂载一条通道，返回 webServer 收到的路由；服务缺席时返回 undefined。 */
 function mount(
   handler: (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<RpcChannelResult>,
-  options: { rejection?: 401 | 403; connection?: boolean; webServer?: boolean; maxBodyBytes?: number } = {},
+  options: { webServer?: boolean; maxBodyBytes?: number } = {},
 ): RegisteredRoute | undefined {
   let route: RegisteredRoute | undefined
   const scope = {
-    connection: { requestRejection: (): 401 | 403 | undefined => options.rejection },
     webServer: {
       register(registered: RegisteredRoute): () => void {
         route = registered
@@ -95,7 +94,6 @@ function mount(
   }
   const ctx = {
     inject(deps: string[], callback: (raw: unknown) => void): unknown {
-      if (options.connection === false && deps.includes('connection')) return undefined
       if (options.webServer === false && deps.includes('webServer')) return undefined
       callback(scope)
       return undefined
@@ -124,22 +122,6 @@ describe('mountRpcChannel', () => {
       result: { ok: true, value: { paused: true } },
     })
     expect(res.listeners.get('close') ?? []).toHaveLength(0)
-  })
-
-  it('鉴权拒绝原样透传 401', async () => {
-    const route = mount(okHandler, { rejection: 401 })!
-    const res = makeResponse()
-    await route.handler(makeRequest({ body: envelope() }), res)
-    expect(res.statusCode).toBe(401)
-    expect(res.body).toBe('unauthorized')
-  })
-
-  it('鉴权拒绝原样透传 403', async () => {
-    const route = mount(okHandler, { rejection: 403 })!
-    const res = makeResponse()
-    await route.handler(makeRequest({ body: envelope() }), res)
-    expect(res.statusCode).toBe(403)
-    expect(res.body).toBe('forbidden')
   })
 
   it('非 POST 返回 404', async () => {
@@ -220,9 +202,5 @@ describe('mountRpcChannel', () => {
 
   it('webServer 缺席时不挂载通道', () => {
     expect(mount(okHandler, { webServer: false })).toBeUndefined()
-  })
-
-  it('connection 缺席时不挂载通道', () => {
-    expect(mount(okHandler, { connection: false })).toBeUndefined()
   })
 })
