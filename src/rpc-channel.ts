@@ -1,9 +1,7 @@
 /**
  * 在 webServer 上自注册一条 connection 风格的 RPC 通道。
  *
- * dsh 的 connection.rpc.handle 登记路由时会在 connection 服务自身上下文解析 webServer，而该上下文的 inject 只有 credentials，于是任何插件调用都抛 cannot get property "webServer" without inject。对照 0.1.2-rc.1 与 0.1.5-rc.2，get rpc 与 register 逐字相同、owner.webServer 行为一致，所以这不是 0.1.5 引入的回归，该 API 自 0.1.2 起即不可用；官方发行包内 handle 也没有调用点，/api 走 ctx.inject(['webServer']) 直接调 webServer.register。
- *
- * 自注册并非唯一出路。私有 register(owner, channel, handler) 显式接收 owner，不解析 this.ctx，在注入了 webServer 的作用域里可用，能完整复用官方 transport。代价是它标了 private，需要类型断言，且上游可能改名或移除。故这里选择自行实现同样的信封语义。
+ * 0.3 起 webServer 在派发路由前统一鉴权，WebRoute.auth 默认 required；插件不再需要也不应自行判定请求信任。0.2 时代的 connection.requestRejection 已从宿主移除，调用它会抛错并被 webServer 兜成空 400。
  *
  * 与官方 transport 的有意差异：
  * - 请求体上限按官方 maxRequestBodyBytes 默认的 300 MiB 设置；带图插话需随请求传图片的 base64，单图编码后可达数十 MiB。
@@ -38,11 +36,6 @@ interface WebServerFace {
   }): () => void
 }
 
-/** connection 服务的最小面，仅用请求信任判定。 */
-interface ConnectionFace {
-  requestRejection(request: { headers: IncomingMessage['headers'] }): 401 | 403 | undefined
-}
-
 /** 可注入上下文的最小面。 */
 interface Injectable {
   inject(deps: string[], callback: (scope: unknown) => void): unknown
@@ -50,7 +43,6 @@ interface Injectable {
 
 /** 注入作用域的最小面。 */
 interface Scope {
-  connection: ConnectionFace
   webServer: WebServerFace
   effect(callback: () => (() => void) | undefined, label: string): unknown
 }
@@ -72,7 +64,7 @@ const JSON_MIME = 'application/json'
 class PayloadTooLargeError extends Error {}
 
 /**
- * 挂载一条 RPC 通道。webServer 或 connection 缺席时不挂载，其余功能不受影响。
+ * 挂载一条 RPC 通道。webServer 缺席时不挂载，其余功能不受影响。
  * @param ctx - 插件上下文。
  * @param channel - 绝对通道前缀，例如 /dsh-pause。
  * @param handler - 端点处理器。
@@ -80,13 +72,13 @@ class PayloadTooLargeError extends Error {}
  */
 export function mountRpcChannel(ctx: Injectable, channel: string, handler: RpcChannelHandler, options: MountOptions = {}): void {
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES
-  ctx.inject(['connection', 'webServer'], (raw) => {
+  ctx.inject(['webServer'], (raw) => {
     const scope = raw as Scope
     scope.effect(
       () => scope.webServer.register({
         kind: 'prefix',
         path: channel,
-        handler: (req, res) => serve(scope.connection, channel, handler, maxBodyBytes, req, res),
+        handler: (req, res) => serve(channel, handler, maxBodyBytes, req, res),
       }),
       `${channel}: rpc channel`,
     )
@@ -94,8 +86,7 @@ export function mountRpcChannel(ctx: Injectable, channel: string, handler: RpcCh
 }
 
 /**
- * 处理一次 HTTP 请求：信任与鉴权、端点解析、信封校验、结果回写。
- * @param connection - connection 服务，用其信任判定。
+ * 处理一次 HTTP 请求：端点解析、信封校验、结果回写。鉴权由 webServer 在派发前完成。
  * @param channel - 本通道前缀。
  * @param handler - 端点处理器。
  * @param maxBodyBytes - 请求体字节上限。
@@ -103,19 +94,12 @@ export function mountRpcChannel(ctx: Injectable, channel: string, handler: RpcCh
  * @param res - node 响应。
  */
 async function serve(
-  connection: ConnectionFace,
   channel: string,
   handler: RpcChannelHandler,
   maxBodyBytes: number,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const rejection = connection.requestRejection(req)
-  if (rejection !== undefined) {
-    res.writeHead(rejection)
-    res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-    return
-  }
   if (req.method !== 'POST') return missing(res)
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
   const prefix = `${channel}/`

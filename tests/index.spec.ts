@@ -55,7 +55,6 @@ function harness(enabledDefault = false, withAgents = true, withAgentPayload = t
   let preStepListener: PreStepListener | undefined
   let statusListener: ((payload: any) => void) | undefined
   const scope = {
-    connection: { requestRejection: () => undefined },
     webServer: {
       register(route: { handler: RouteHandler }) {
         routeHandler = route.handler
