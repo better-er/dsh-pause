@@ -1,6 +1,6 @@
 {
   "name": "dsh-pause",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "packageManager": "pnpm@10.28.2",
   "engines": {
     "node": ">=26.3.1"
@@ -36,7 +36,8 @@
       "default": "./lib/client.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
   },
   "dsh": {
     "bundle": {
@@ -92,7 +93,8 @@
     "lib/client.js",
     "lib/index.d.ts",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "icon.svg"
   ],
   "license": "MIT"
 }
