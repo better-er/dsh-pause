@@ -16,9 +16,10 @@
  */
 
 import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     // 复用 loop 自带的运行时上下文来源，持久化目录只认已注册的 kind。
     'runtime-context': {
